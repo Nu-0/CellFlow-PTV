@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>マイクロ流路 流速解析</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Archivo:wght@400;600&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lab notebook meets newspaper graphics desk — clinical, exact, no props
+   IDEA: a timetable of the flow — time runs left to right, speed is the schedule
+   PICTURE: the live velocity trace with reversal phases shaded red; then every cell's line
+   COLOUR and TYPE: white / black / signal red for reversal, blue→red velocity scale; Archivo wide + Noto Sans JP
+   LAYOUT: thick top rule, finding as title, analyse bar, KPI row, sticky controls, full-width charts, tables */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--mute:light-dark(#666,#9a9a9a);
+--line:light-dark(#ddd,#2c2c2c);--soft:light-dark(#f4f4f4,#181818);--red:#e4002b;--blue:#1f6fd1}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Archivo","Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{border-top:10px solid var(--ink)}
+h1{font:800 clamp(28px,4.2vw,48px)/1.08 "Archivo","Noto Sans JP",sans-serif;font-stretch:112%;margin:.2em 0 .35em;text-wrap:balance}
+.lede{max-width:72ch;color:var(--mute);margin:0}
+.src{font-size:14px;color:var(--mute);margin-top:6px}
+.src b{color:var(--ink)}
+.ana{margin-top:22px;border:2px solid var(--ink);padding:14px 16px;display:grid;gap:10px}
+.ana .row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end}
+.ana h3{margin:0;font:800 18px/1.2 "Archivo","Noto Sans JP",sans-serif;font-stretch:112%}
+.bar{height:8px;background:var(--soft);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--red);transition:width .2s}
+.stat{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+.stat.err{color:var(--red)}
+details{font-size:14px}summary{cursor:pointer;color:var(--mute);min-height:32px;display:flex;align-items:center}
+details .row{margin-top:8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border-top:3px solid var(--ink);margin-top:26px}
+.kpi{padding:12px 14px 10px 0;border-bottom:1px solid var(--line)}
+.kpi b{display:block;font:800 clamp(24px,3vw,34px)/1.1 "Archivo",sans-serif;font-stretch:112%;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi span{font-size:13px;color:var(--mute)}
+.kpi.neg b{color:var(--red)}
+.ctrl{position:sticky;top:0;z-index:5;background:var(--bg);border-block:1px solid var(--line);padding:10px max(5vw,16px)}
+.ctrl .wrap{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+label{display:grid;gap:2px;font-size:13px;color:var(--mute)}
+input,select{font:16px "Archivo",sans-serif;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:4px;height:40px;padding:0 8px;width:7.5em}
+input[type=file]{width:auto;max-width:100%;height:auto;padding:8px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.chk{display:flex;align-items:center;gap:6px;color:var(--ink);font-size:14px;min-height:40px}
+.chk input{width:18px;height:18px}
+.seg{display:flex;flex-wrap:wrap;border:1px solid var(--ink);border-radius:4px;overflow:hidden}
+.seg button{font:600 14px "Archivo","Noto Sans JP",sans-serif;background:none;color:var(--ink);border:0;padding:0 14px;min-height:40px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.btn{font:600 14px "Archivo","Noto Sans JP",sans-serif;min-height:40px;padding:0 14px;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:4px;cursor:pointer}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn:disabled{opacity:.45;cursor:default}
+h2{font:800 22px/1.2 "Archivo","Noto Sans JP",sans-serif;font-stretch:112%;margin:0 0 4px}
+.sub{color:var(--mute);font-size:14px;margin:0 0 12px;max-width:80ch}
+.fig{position:relative;height:clamp(300px,42vw,460px);border-top:3px solid var(--ink)}
+.fig.sm{height:clamp(220px,26vw,300px)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--ink);padding:6px 9px;font-size:13px;line-height:1.4;white-space:nowrap;display:none;z-index:3;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);margin-top:8px;align-items:center}
+.sw{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:5px}
+.cbar{height:10px;width:200px;border-radius:2px;background:linear-gradient(90deg,#2c3e9e,#62a8e8,#d9d9d9,#f2a65a,#c8102e)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th{text-align:right;font-weight:600;border-bottom:2px solid var(--ink);padding:6px 8px;white-space:nowrap}
+th[data-k]{cursor:pointer}th[data-k]:hover{color:var(--red)}
+td{text-align:right;border-bottom:1px solid var(--line);padding:5px 8px;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+tbody tr{cursor:pointer}tbody tr:hover,tbody tr.on{background:var(--soft)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.tools{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}
+.notes{font-size:14px;color:var(--mute);max-width:80ch}.notes li{margin:.3em 0}
+code{font-size:13px;overflow-wrap:anywhere}
+.vbox{position:relative;background:#000;border-top:3px solid var(--ink)}
+.vbox canvas{display:block;width:100%;cursor:crosshair}
+.vbox video{position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
+.vmsg[hidden]{display:none}
+.vmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ccc;font-size:14px;text-align:center;padding:12px}
+.vctrl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;margin-top:12px}
+.vctrl input[type=range]{flex:1 1 260px;width:auto;height:40px;padding:0;background:none;border:0;accent-color:var(--red)}
+.vinfo{font-size:14px;font-variant-numeric:tabular-nums;color:var(--mute);margin-top:6px}
+.vinfo b{color:var(--ink)}
+.rec{background:var(--red)!important;color:#fff!important;border-color:var(--red)!important}
+
+@media(max-width:600px){.ctrl{position:static}input,select{width:6.5em}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1 id="title">読み込み中…</h1>
+  <p class="lede">蛍光染色細胞を追跡し、流路軸方向の移動速度の時間変化と、全トラックの移動速度・時間–移動距離を表示します。動画を選ぶとブラウザ内で解析し、すべての図と表がその結果に置き換わります（動画はどこにも送信されません）。</p>
+  <p class="src" id="src"></p>
+  <p class="src" id="limLine"></p>
+
+  <div class="ana">
+    <h3>動画を選択して解析</h3>
+    <div class="row">
+      <label>動画ファイル（MP4 / MOV / AVI）<input type="file" id="file" accept="video/mp4,video/quicktime,video/x-msvideo,video/avi,.mp4,.m4v,.mov,.avi"></label>
+      <button class="btn pri" id="go" type="button" disabled>解析開始</button>
+      <button class="btn" id="stop" type="button" hidden>中止</button>
+      <button class="btn" id="back" type="button" hidden>サンプル動画の結果に戻す</button>
+    </div>
+    <details><summary>詳細設定（解析パラメータ）</summary>
+      <div class="row">
+        <label>流路 ROI 上端 y（−1 = 自動）<input id="pY0" type="number" value="-1"></label>
+        <label>ROI 下端 y<input id="pY1" type="number" value="-1"></label>
+        <label>静止細胞の輝度閾値<input id="pThr" type="number" step="any" value="20"></label>
+        <label>背景差分の閾値<input id="pFg" type="number" step="any" value="8"></label>
+        <label>最小面積 [px]<input id="pArea" type="number" value="6"></label>
+        <label>ぼかし σ<input id="pSig" type="number" step="any" value="1.2"></label>
+        <label>流れ尾の係数 K<input id="pK" type="number" step="any" value="2"></label>
+        <label>見失い許容 [frame]<input id="pMem" type="number" value="2"></label>
+        <label>ギャップ補間 [frame]<input id="pGap" type="number" value="6"></label>
+        <label>最小トラック長 [点]<input id="pMin" type="number" min="2" value="4"></label>
+        <label>流れ尾の結合幅 [px]<input id="pClose" type="number" min="1" value="25"></label>
+        <label>静止とみなす速さ [px/s]<input id="pStill" type="number" step="any" min="0" value="30"></label>
+        <label>速度を測る時間窓 [ms]<input id="pVwin" type="number" step="any" min="0" value="33.3"></label>
+        <span class="chk"><input type="checkbox" id="pFlow" checked>流れの向きを事前情報に使う</span>
+        <span class="chk"><input type="checkbox" id="pSep" checked>付着細胞と動く粒子を分けて検出</span>
+        <label>背景の作り方<select id="pBg"><option value="rolling" selected>前後の時間の中央値</option><option value="low">動画全体の暗い側（10%点）</option><option value="median">動画全体の中央値</option><option value="range">指定した区間の中央値</option></select></label>
+        <label id="pBgWinL">背景の時間幅 ± [s]<input id="pBgWin" type="number" step="any" min="0" value="2.5"></label>
+        <label id="pBgT0L" hidden>区間 開始 [s]<input id="pBgT0" type="number" step="any" min="0" value="0"></label>
+        <label id="pBgT1L" hidden>区間 終了 [s]<input id="pBgT1" type="number" step="any" min="0" value="10"></label>
+      </div>
+      <p class="stat" id="limHint"></p>
+    </details>
+    <div class="row">
+      <label>撮影 fps の決め方<select id="cfMode"><option value="fps" selected>撮影 fps を指定</option><option value="dur">実際の撮影時間を指定</option><option value="file">ファイルの fps どおり</option></select></label>
+      <label id="cfFpsL">撮影 fps<input id="cfFps" type="number" step="any" min="1" value="1000"></label>
+      <label id="cfDurL" hidden>実際の撮影時間 [s]<input id="cfDur" type="number" step="any" min="0.001" value="60"></label>
+      <label>解析間隔<select id="cfStride"><option value="0" selected>自動</option><option value="1">全フレーム</option><option value="2">2 フレームごと</option><option value="5">5 フレームごと</option><option value="10">10 フレームごと</option><option value="20">20 フレームごと</option><option value="50">50 フレームごと</option></select></label>
+    </div>
+    <p class="stat" id="cfInfo">高速度カメラの動画は、MP4 などにすると再生時間が伸びることがあります（例：1000 fps で 60 秒撮影 → 30 fps 再生で 2000 秒）。撮影 fps を入れると実時間に直して解析します。</p>
+    <div class="row"><button class="btn" id="pvBtn" type="button" disabled>検出プレビューを開く</button><span class="stat">解析の前に、1 枚のフレームで粒子が拾えているかを確かめ、詳細設定を調整できます。</span></div>
+    <div id="pvPanel" hidden>
+      <div class="row">
+        <button class="btn" id="pvPrev" type="button" aria-label="前のフレーム">◀</button>
+        <input type="range" id="pvF" min="0" max="0" value="0" aria-label="プレビューするフレーム" style="flex:1 1 220px;width:auto;height:40px;padding:0;background:none;border:0;accent-color:var(--red)">
+        <button class="btn" id="pvNext" type="button" aria-label="次のフレーム">▶</button>
+        <label>表示<select id="pvView"><option value="raw" selected>元画像</option><option value="fg">背景を引いた画像</option><option value="mask">検出マスク</option></select></label>
+        <label>明るさ<select id="pvBri"><option value="1">1×</option><option value="3" selected>3×</option><option value="6">6×</option><option value="12">12×</option></select></label>
+        <label>拡大<select id="pvZoom"><option value="1" selected>1×</option><option value="2">2×</option><option value="3">3×</option></select></label>
+      </div>
+      <div class="scroll" style="background:#000;border-top:3px solid var(--ink)"><canvas id="pvC" style="display:block;width:100%;image-rendering:pixelated"></canvas></div>
+      <p class="stat" id="pvInfo"></p>
+      <p class="stat">プレビューは背景用に読み込んだフレーム（数フレームおき）から選べます。詳細設定を変えるとその場で検出し直します。</p>
+    </div>
+    <div class="bar" aria-hidden="true"><i id="pbar"></i></div>
+    <div class="stat" id="pstat" role="status">MP4・MOV（H.264 / H.265 / VP9 / AV1）と AVI（MJPEG・非圧縮・H.264）に対応。Chrome・Edge 推奨。1 分・1440×1024 の動画で約 1 分かかります。</div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+</div></header>
+
+<div class="ctrl"><div class="wrap">
+  <label>時間ビン幅 [s]<select id="tbin"><option value="auto" selected>自動</option><option>0.001</option><option>0.005</option><option>0.01</option><option>0.05</option><option>0.1</option><option>0.25</option><option>0.5</option><option>1</option><option>2</option></select></label>
+  <label>速度の表示単位<select id="unit"><option value="px" selected>px/s</option><option value="m">m/s</option><option value="mm">mm/s</option><option value="um">µm/s</option></select></label>
+  <label>スケール [µm/px]<input id="scale" type="number" step="any" min="0" value="1.6" placeholder="例 1.6"></label>
+  <label>低速域の刻み [px/s]<input id="fw" type="number" min="1" value="20"></label>
+  <label>低速域の範囲 ± [px/s]<input id="fl" type="number" min="0" value="400"></label>
+  <label>高速域の刻み [px/s]<input id="cw" type="number" min="1" value="200"></label>
+  <label>代表の最小点数<input id="rmin" type="number" min="2" value="8"></label>
+  <label>時間 から [s]<input id="t0" type="number" step="any" value="0"></label>
+  <label>まで [s]<input id="t1" type="number" step="any" value="60"></label>
+  <button class="btn" id="reset" type="button">初期値に戻す</button>
+  <span class="stat err" id="unitNote" role="status"></span>
+</div></div>
+
+<section class="band" id="player"><div class="wrap">
+  <h2>追跡の様子</h2>
+  <p class="sub">元の動画に追跡結果を重ねて再生します。線は直近の軌跡、丸は現在位置で、色は各トラックの平均移動速度（青＝逆流 → 灰＝遅い → 赤＝速い順流）、灰色の点線丸は静止・付着細胞。動画上の細胞をクリックするとそのトラックを強調し、下のグラフや表と連動します。</p>
+  <div class="vbox" id="vbox"><canvas id="vc" width="1440" height="200"></canvas><video id="vid" muted playsinline preload="auto"></video><div class="vmsg" id="vmsg">動画を読み込み中…</div></div>
+  <div class="vctrl">
+    <button class="btn pri" id="vPlay" type="button">再生</button>
+    <button class="btn" id="vPrev" type="button" aria-label="1フレーム戻る">◀ 1</button>
+    <button class="btn" id="vNext" type="button" aria-label="1フレーム進む">1 ▶</button>
+    <input type="range" id="vSeek" min="0" max="1798" value="0" aria-label="フレーム位置">
+    <label>再生速度<select id="vRate"><option value="0.1">0.1×</option><option value="0.25" selected>0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option></select></label>
+    <label>軌跡の長さ<select id="vTrail"><option value="10">10 フレーム</option><option value="30" selected>30 フレーム</option><option value="90">90 フレーム</option><option value="100000">すべて</option></select></label>
+    <label>明るさ<select id="vBri"><option value="1">1×</option><option value="2">2×</option><option value="3" selected>3×</option><option value="5">5×</option></select></label>
+    <label>表示範囲<select id="vView"><option value="roi" selected>流路のみ</option><option value="full">画面全体</option></select></label>
+    <span class="chk"><input type="checkbox" id="vLab">ID</span>
+    <span class="chk"><input type="checkbox" id="vSt" checked>静止細胞</span>
+    <button class="btn" id="vJump" type="button" disabled>強調中のトラックへ移動</button>
+    <button class="btn" id="vRec" type="button">録画して保存（WebM）</button>
+    <span class="stat" id="vRecStat" role="status"></span>
+  </div>
+  <div class="vinfo" id="vinfo"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>移動速度の時間変動</h2>
+  <p class="sub">流路軸方向の瞬間移動速度（下流＝左向きが＋、上流が −）を時間ビンごとに集計。壁際は遅く中央は速いため、中央値と P90（流路中央付近の目安）を並べています。赤い帯は中央値が負＝逆流の時間帯。</p>
+  <div class="legend">
+    <span class="chk"><input type="checkbox" id="showPts" checked>各トラックの平均移動速度（点）</span>
+    <span class="chk"><input type="checkbox" id="showBand" checked>P25–P75 帯</span>
+    <span class="chk"><input type="checkbox" id="showP90" checked>P90</span>
+    <span><i class="sw" style="background:var(--ink);height:4px"></i>中央値</span>
+  </div>
+  <div class="fig" id="f1"><canvas id="c1"></canvas><div class="tip" id="tip1"></div></div>
+</div></section>
+
+<section class="band" style="padding-top:0" id="xsec"><div class="wrap">
+  <h2>時間 × 速度帯</h2>
+  <p class="sub">時間の区切りと速度帯ごとに粒子の数を数えた表です。モーター駆動などで速度が周期的に変わるとき、どの時間帯にどの速さの粒子がいたかを見分けられます。セルをクリック（ドラッグで範囲選択）すると、その条件に合う粒子だけに下のグラフ・表・動画を絞り込みます。</p>
+  <div class="tools">
+    <label>集計の単位<select id="xMode"><option value="step" selected>瞬間速度（フレーム間）</option><option value="track">粒子ごとの平均速度</option></select></label>
+    <label>時間の区切り [s]<input id="xT" type="number" step="any" min="0.0005" value="" placeholder="自動"></label>
+    <label>速度帯の決め方<select id="xB"><option value="eq" selected>等間隔</option><option value="cu">境界を指定</option></select></label>
+    <label id="xWL"><span>速度帯の幅 [<span id="xWU">px/s</span>]</span><input id="xW" type="number" step="any" min="0" value="" placeholder="自動"></label>
+    <label id="xCL" hidden>境界（カンマ区切り、表示単位）<input id="xC" type="text" value="-1000,0,500,1000,2000,5000,10000" style="width:17em"></label>
+    <span class="chk"><input type="checkbox" id="xNorm">時間ごとの割合で表示</span>
+  </div>
+  <div class="fig" id="f4"><canvas id="c4"></canvas><div class="tip" id="tip4"></div></div>
+  <div class="tools"><span class="stat" id="xSel" role="status">セルをクリックすると、その時間・速度帯の粒子に絞り込みます</span>
+    <button class="btn" id="xClr" type="button" hidden>絞り込みを解除</button>
+    <button class="btn" id="xDl" type="button">表を CSV で保存</button>
+    <button class="btn" id="xDlSel" type="button" hidden>絞り込んだ粒子を CSV で保存</button></div>
+  <h3 style="margin:26px 0 4px;font:800 18px/1.2 Archivo,'Noto Sans JP',sans-serif;font-stretch:112%">速度帯の割合から求めた平均移動速度</h3>
+  <p class="sub">上の表の各時間で、速度帯ごとの割合 × その速度帯の代表値（帯の中央。両端の開いた帯は実際の値の平均）を足し合わせた平均です。帯は標準偏差（±1σ）。</p>
+  <div class="legend">
+    <span class="chk"><input type="checkbox" id="mSel">絞り込んだ速度帯だけで平均する</span>
+    <span class="chk"><input type="checkbox" id="mSd" checked>±1σ の帯を表示</span>
+    <span class="chk"><input type="checkbox" id="mRaw">実際の値の平均も重ねる（比較用）</span>
+  </div>
+  <div class="fig" id="f5"><canvas id="c5"></canvas><div class="tip" id="tip5"></div></div>
+  <div class="tools"><span class="stat" id="mStat"></span><button class="btn" id="mDl" type="button">平均移動速度を CSV で保存</button></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>時間–移動距離</h2>
+  <p class="sub" id="repDesc"></p>
+  <div class="legend">
+    <div class="seg" role="group" aria-label="表示するトラック">
+      <button type="button" data-r="fine" aria-pressed="true">代表：低速域</button><button type="button" data-r="coarse" aria-pressed="false">代表：高速域</button><button type="button" data-r="reps" aria-pressed="false">代表すべて</button><button type="button" data-r="all" aria-pressed="false">全トラック</button>
+    </div>
+    <span>移動速度</span><span id="cbLo"></span><i class="cbar"></i><span id="cbHi"></span>
+  </div>
+  <div class="fig" id="f2"><canvas id="c2"></canvas><div class="tip" id="tip2"></div></div>
+  <div class="scroll" style="margin-top:22px" id="repWrap"><table id="tab"><thead><tr><th>移動速度ビン [px/s]</th><th>刻み</th><th>ビン内本数</th><th>track</th><th>方向</th><th>平均移動速度</th><th>開始 [s]</th><th>追跡時間 [s]</th><th>移動距離</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>全トラックの移動速度</h2>
+  <p class="sub">追跡できたすべてのトラックの平均移動速度（流路軸方向）。上の分布は方向別の本数（両端の 0.5% は端のビンにまとめています）、下の表は見出しをクリックで並べ替え、行をクリックすると上の時間–移動距離図（全トラック表示）で強調します。</p>
+  <div class="fig sm" id="f3"><canvas id="c3"></canvas><div class="tip" id="tip3"></div></div>
+  <div class="tools">
+    <span class="chk"><input type="checkbox" class="df" value="d" checked>順流</span>
+    <span class="chk"><input type="checkbox" class="df" value="u" checked>逆流</span>
+    <span class="chk"><input type="checkbox" class="df" value="x" checked>横断</span>
+    <span class="chk"><input type="checkbox" class="df" value="s">静止・付着</span>
+    <span class="stat" id="allCount"></span>
+    <button class="btn" id="dlSum" type="button">全トラック CSV を保存</button>
+    <button class="btn" id="dlTr" type="button">軌跡 CSV を保存</button>
+    <button class="btn" id="cpSum" type="button">全トラック CSV をコピー</button>
+    <span class="stat" id="dlStat" role="status"></span>
+  </div>
+  <div class="scroll"><table id="all"><thead><tr><th data-k="id">track</th><th data-k="dir">方向</th><th data-k="v">平均移動速度</th><th data-k="sp">平均速さ</th><th data-k="t0">開始 [s]</th><th data-k="dur">追跡時間 [s]</th><th data-k="n">点数</th><th data-k="along">移動距離</th><th data-k="ang">角度 [°]</th><th data-k="y">y [px]</th></tr></thead><tbody></tbody></table></div>
+  <div class="tools"><button class="btn" id="more" type="button">さらに表示</button></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>方法と注意</h2>
+  <ul class="notes">
+    <li>解析：流路 ROI を自動検出 → ±75 フレームのローリング中央値背景 → 輝度閾値＋背景差分（流れ尾を横方向クロージングで結合）で検出 → ハンガリアン法＋等速予測でリンク（新規トラックは流れ尾の長さから速度を推定）→ ギャップ補間 → 静止断片の統合と剥離の検出。Python 版 cell_tracking.py（v2）と同じ手順です。</li>
+    <li>平均移動速度 = 流路軸方向の変位 ÷ 追跡時間。流路の傾きは長く動いたトラックから自動推定し、その軸に沿って計算。方向は軸からの角度 ±45° で 順流 / 逆流 / 横断（上・下）、変位 6 px 未満か中央ステップ 1 px 未満は静止。</li>
+    <li>代表トラック：平均移動速度を「低速域の範囲」内は低速域の刻み、外側は高速域の刻みでビン分けし、各ビンで最も長く追跡できたトラック（「代表の最小点数」以上、初期値 8 点）を1本選択。</li>
+    <li>流れが非常に速い時間帯は細胞像が長く流れて追跡点が減り、移動速度が過小評価されることがあります。</li>
+    <li>検出：付着・静止している細胞は背景画像から、動く粒子は背景を引いた画像から別々に探すので、付着細胞の上を通る粒子も拾えます。背景は「前後の時間の中央値」のほか、流れが止まる時間がある動画では「動画全体の暗い側」や「指定した区間の中央値」も選べます。解析の前に「検出プレビュー」で拾えているか確かめられます。</li>
+    <li>静止の判定と瞬間速度は実時間の基準で行います。「静止とみなす速さ」（初期値 30 px/s）未満の粒子を静止・付着とし、瞬間速度は「速度を測る時間窓」（初期値 33 ms）の間の移動から求めます。1000 fps の全フレーム解析でも、ゆっくり動く粒子が静止扱いになったり、位置の細かな揺れで瞬間速度がばらついたりしません。</li>
+    <li>撮影 fps：高速度カメラ（例 1000 fps）の動画は MP4 などにすると再生 fps（例 30 fps）で保存され、再生時間が伸びます。「撮影 fps」か「実際の撮影時間」を入れると、時間軸と速度を実時間に直して解析します。フレーム数が多い場合は「解析間隔」で間引けます（自動では解析フレーム数が 6000 以下になるように選びます）。</li>
+    <li>速度の表示単位：上部の設定バーで px/s・m/s・mm/s・µm/s を切り替えられます（距離も m・mm・µm になります）。実寸に直すにはスケール [µm/px]（顕微鏡の倍率とカメラの画素サイズから決まる値）が必要です。代表トラックの刻み・静止とみなす速さ・測定上限の目安は px/s のままです。</li>
+    <li>AVI は MJPEG・非圧縮（8/16/24/32 bit, Y800）・H.264 に対応。ブラウザで再生できないため、「追跡の様子」は解析時に保存した流路部分の画像（JPEG）で表示します。XVID / DivX などの AVI は <code>ffmpeg -i 入力.avi -c:v libx264 出力.mp4</code> で変換してください。</li>
+  </ul>
+</div></section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const DEF={tbin:'auto',unit:'px',scale:'1.6',fw:'20',fl:'400',cw:'200',rmin:'8',t0:'0',t1:'60'};
+let D=null,SAMPLE=null,range='fine',hl=null,reps=[],TS=[],TR=new Map(),sortK='v',sortA=false,limit=50,dur=60;
+const DIRJ={d:'順流',u:'逆流',xd:'横断（下）',xu:'横断（上）',s:'静止・付着'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+const css=v=>{probe.style.color=`var(${v})`;return getComputedStyle(probe).color||'#111'};
+const niceUp=x=>{const m=Math.pow(10,Math.floor(Math.log10(x)));return [1,2,2.5,5,10].find(k=>k*m>=x*0.9999)*m};
+const niceStep=x=>[0.0005,0.001,0.002,0.005,0.01,0.02,0.05,0.1,0.2,0.25,0.5,1,2,5,10,20,30,60].find(v=>v>=x)||60;
+function par(){const n=k=>parseFloat($(k).value);const p={tb:$('tbin').value==='auto'?niceStep(dur/120):n('tbin'),sc:1,fw:Math.max(1,n('fw')||20),fl:Math.max(0,n('fl')||0),cw:Math.max(1,n('cw')||200),rmin:Math.max(2,Math.round(n('rmin'))||8),t0:n('t0'),t1:n('t1')};
+  if(!(p.t1>p.t0)){p.t0=0;p.t1=dur}
+  const um=n('scale'),un=$('unit').value;p.u='px';
+  if(un!=='px'){if(um>0){p.sc={m:um*1e-6,mm:um*1e-3,um:um}[un];p.u={m:'m',mm:'mm',um:'µm'}[un]}}
+  return p}
+function q(a,p){if(!a.length)return NaN;const i=(a.length-1)*p,l=Math.floor(i),h=Math.ceil(i);return a[l]+(a[h]-a[l])*(i-l)}
+function vcol(v,lo,hi){const st=[[44,62,158],[98,168,232],[217,217,217],[242,166,90],[200,16,46]];
+  let x=v<0?0.5*(1-Math.min(1,v/lo)):0.5+0.5*Math.min(1,v/hi);if(!isFinite(x))x=.5;x=Math.max(0,Math.min(1,x))*4;
+  const i=Math.min(3,Math.floor(x)),f=x-i,a=st[i],b=st[i+1];return `rgb(${a.map((c,k)=>Math.round(c+(b[k]-c)*f)).join(',')})`}
+function nice(lo,hi,n){const sp=(hi-lo)||1,r=sp/n,m=Math.pow(10,Math.floor(Math.log10(r))),s=[1,2,2.5,5,10].find(k=>k*m>=r)*m;
+  const out=[];for(let v=Math.ceil(lo/s)*s;v<=hi+1e-9;v+=s)out.push(+v.toFixed(10));return out}
+const tf=v=>v.toFixed(dur<5?3:2);
+const fmt=v=>!isFinite(v)?'—':(v!==0&&Math.abs(v)<1)?String(+v.toPrecision(3)):Math.abs(v)>=1000?Math.round(v).toLocaleString('en-US'):(Math.abs(v)>=10?Math.round(v):+v.toFixed(1)).toString();
+const isMov=t=>t.dir!=='s';const dirKey=t=>t.dir[0]==='x'?'x':t.dir;
+
+function load(data){D=data;TR=new Map(D.traces.map(t=>[t.id,t]));xPrep();dur=D.N/D.fps;DEF.t1=String(Math.ceil(dur));
+  $('t0').value=0;$('t1').value=DEF.t1;hl=null;limit=50;
+  const c={};for(const t of D.tracks)c[t.dir]=(c[t.dir]||0)+1;
+  $('src').innerHTML=`データ：<b>${esc(D.name)}</b>　${D.W}×${D.H}, ${D.capFps&&Math.abs(D.capFps/D.fileFps-1)>0.01?`撮影 ${fmt(D.capFps)} fps（ファイル ${D.fileFps.toFixed(2)} fps）、実時間 ${(D.nbFile/D.capFps).toFixed(3)} s, `:''}${D.stride>1?`${D.stride} フレームごとに解析 `:''}${D.N} フレーム, 実効 ${D.fps.toFixed(2)} fps, ROI y=${D.Y0}–${D.Y1}, 流路傾き ${(Math.atan(D.slope)*180/Math.PI).toFixed(2)}°　／　順流 ${c.d||0}・逆流 ${c.u||0}・横断 ${(c.xd||0)+(c.xu||0)}・静止 ${c.s||0} トラック`;
+  vPrep();compute();limHint()}
+
+function compute(){
+  const p=par(),st=D.steps,nb=Math.ceil(dur/p.tb);const bins=Array.from({length:nb},()=>[]);
+  for(let i=0;i<st.t.length;i++){const b=Math.floor(st.t[i]/p.tb);if(b>=0&&b<nb)bins[b].push(st.v[i]*p.sc)}
+  TS=bins.map((a,i)=>{a.sort((x,y)=>x-y);const ok=a.length>=5;return{t:(i+.5)*p.tb,n:a.length,p25:ok?q(a,.25):NaN,med:ok?q(a,.5):NaN,p75:ok?q(a,.75):NaN,p90:ok?q(a,.9):NaN}});
+  const by=new Map();
+  for(const tr of D.tracks){if(!isMov(tr)||tr.n<p.rmin||!TR.has(tr.id))continue;const fine=tr.v>=-p.fl&&tr.v<p.fl;const w=fine?p.fw:p.cw;const lo=Math.floor(tr.v/w)*w;const k=(fine?'f':'c')+lo;
+    const cur=by.get(k);if(!cur)by.set(k,{lo,w,fine,tr,cnt:1});else{cur.cnt++;if(tr.n>cur.tr.n)cur.tr=tr}}
+  reps=[...by.values()].sort((a,b)=>b.lo-a.lo);
+  const win=TS.filter(r=>r.t>=p.t0&&r.t<=p.t1&&isFinite(r.med)),m=win.map(r=>r.med);
+  const mean=m.reduce((a,b)=>a+b,0)/(m.length||1),sd=Math.sqrt(m.reduce((a,b)=>a+(b-mean)**2,0)/Math.max(1,m.length-1));
+  const rev=win.filter(r=>r.med<0).length*p.tb,mx=Math.max(...m),mn=Math.min(...m),p90=Math.max(...win.map(r=>r.p90).filter(isFinite));
+  const k=[[fmt(mean),`中央値の平均 [${p.u}/s]`],[fmt(sd),`中央値の標準偏差 [${p.u}/s]`],[(sd/Math.abs(mean)*100).toFixed(0)+'%','変動係数 CV'],
+    [fmt(mx),`中央値の最大 [${p.u}/s]`],[fmt(p90),`P90 の最大 [${p.u}/s]`],[fmt(mn),`中央値の最小 [${p.u}/s]`,mn<0],[rev.toFixed(1)+' s','逆流（中央値<0）の時間',rev>0]];
+  $('kpis').innerHTML=k.map(([v,l,neg])=>`<div class="kpi${neg?' neg':''}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  $('title').textContent=m.length?(rev>0?`移動速度は ${fmt(mn)}〜${fmt(mx)} ${p.u}/s で変動し、計 ${rev.toFixed(1)} 秒逆流する`:`移動速度は ${fmt(mn)}〜${fmt(mx)} ${p.u}/s の範囲で変動する`):'移動速度を計算できるトラックがありません';
+  const nf=reps.filter(r=>r.fine).length,nc=reps.length-nf,nm=D.tracks.filter(isMov).length;
+  $('repDesc').textContent=`代表：平均移動速度 −${p.fl}〜+${p.fl} px/s は ${p.fw} px/s 刻み（${nf} 本）、それ以外は ${p.cw} px/s 刻み（${nc} 本）で、各ビンで最も長く追跡できたトラック（${p.rmin} 点以上）。「全トラック」は移動している ${nm} 本すべて。線の色は平均移動速度、線や表の行をクリックで強調。`;
+  table();allTable();xCompute();if(SEL)SELIDS=selMatch();drawAll();if(typeof vRender==='function')vRender()}
+const drawAll=()=>{draw1();draw2();draw3();drawX();if(typeof drawM==='function')drawM()};
+function table(){const p=par();const rs=shownReps();$('repWrap').hidden=range==='all';
+  $('tab').tBodies[0].innerHTML=rs.map(r=>{const t=r.tr,c=vcol(t.v,lo2(),hi2());const d=(t.f1-t.f0)/D.fps;
+    return `<tr data-id="${t.id}"${hl===t.id?' class="on"':''}><td><i class="dot" style="background:${c}"></i>${r.lo>=0?'+':''}${r.lo} 〜 ${r.lo+r.w>=0?'+':''}${r.lo+r.w}</td><td>${r.w}</td><td>${r.cnt}</td><td>#${t.id}</td><td>${DIRJ[t.dir]}${t.det?'（剥離）':''}</td><td>${fmt(t.v*p.sc)} ${p.u}/s</td><td>${(t.f0/D.fps).toFixed(2)}</td><td>${d.toFixed(2)}</td><td>${fmt(t.along*p.sc)} ${p.u}</td></tr>`}).join('')}
+const shownReps=()=>range==='all'?[]:reps.filter(r=>range==='reps'||(range==='fine')===r.fine);
+const shownTracks=()=>range==='all'?D.tracks.filter(t=>isMov(t)&&TR.has(t.id)&&(!SELIDS||SELIDS.has(t.id))):shownReps().map(r=>r.tr);
+const vr=()=>{const v=shownTracks().map(t=>t.v).sort((a,b)=>a-b);if(!v.length)return[-1,1];const r=range==='all'?[q(v,.02),q(v,.98)]:[v[0],v[v.length-1]];return[Math.min(-1,r[0]),Math.max(1,r[1])]};
+const lo2=()=>vr()[0],hi2=()=>vr()[1];
+function filtTracks(){const on=new Set([...document.querySelectorAll('.df:checked')].map(x=>x.value));return D.tracks.filter(t=>on.has(dirKey(t))&&(!SELIDS||SELIDS.has(t.id)))}
+function allTable(){const p=par(),rows=filtTracks().map(t=>({...t,t0:t.f0/D.fps,dur:(t.f1-t.f0)/D.fps}));
+  rows.sort((a,b)=>{const x=a[sortK],y=b[sortK];return (x<y?-1:x>y?1:0)*(sortA?1:-1)});
+  $('allCount').textContent=`${SELIDS?'絞り込み中・':''}${rows.length} 本中 ${Math.min(limit,rows.length)} 本を表示`;$('more').hidden=rows.length<=limit;
+  const lo=Math.min(-1,...D.tracks.filter(isMov).map(t=>t.v)),hi=Math.max(1,...D.tracks.filter(isMov).map(t=>t.v));
+  $('all').tBodies[0].innerHTML=rows.slice(0,limit).map(t=>`<tr data-id="${t.id}"${hl===t.id?' class="on"':''}><td><i class="dot" style="background:${t.dir==='s'?'#999':vcol(t.v,lo,hi)}"></i>#${t.id}</td><td>${DIRJ[t.dir]}${t.det?'（剥離）':''}</td><td>${fmt(t.v*p.sc)} ${p.u}/s</td><td>${fmt(t.sp*p.sc)} ${p.u}/s</td><td>${t.t0.toFixed(2)}</td><td>${t.dur.toFixed(2)}</td><td>${t.n}</td><td>${fmt(t.along*p.sc)} ${p.u}</td><td>${fmt(t.ang)}</td><td>${fmt(t.y)}</td></tr>`).join('');
+  document.querySelectorAll('#all th').forEach(th=>{th.textContent=th.textContent.replace(/ [▲▼]$/,'')+(th.dataset.k===sortK?(sortA?' ▲':' ▼'):'')})}
+
+function setup(cv){const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);return{g,W:r.width,H:r.height}}
+function axes(g,W,H,xr,yr,ytitle,xtitle){const sm=W<520,M={l:sm?48:68,r:12,t:14,b:sm?34:44};const X=v=>M.l+(v-xr[0])/(xr[1]-xr[0])*(W-M.l-M.r),Y=v=>H-M.b-(v-yr[0])/(yr[1]-yr[0])*(H-M.t-M.b);
+  g.font='12px Archivo, sans-serif';g.fillStyle=css('--mute');g.strokeStyle=css('--line');g.lineWidth=1;
+  for(const v of nice(yr[0],yr[1],sm?4:6)){g.beginPath();g.moveTo(M.l,Y(v));g.lineTo(W-M.r,Y(v));g.stroke();g.textAlign='right';g.textBaseline='middle';g.fillText(fmt(v),M.l-6,Y(v))}
+  const xt=nice(xr[0],xr[1],sm?5:10);xt.forEach((v,i)=>{if(sm&&i===xt.length-1)return;g.textAlign='center';g.textBaseline='top';g.fillText(fmt(v),X(v),H-M.b+6)});
+  if(yr[0]<0&&yr[1]>0){g.strokeStyle=css('--ink');g.beginPath();g.moveTo(M.l,Y(0));g.lineTo(W-M.r,Y(0));g.stroke()}
+  g.fillStyle=css('--mute');g.textAlign='right';g.textBaseline='bottom';g.fillText(xtitle||'時間 [s]',W-M.r,H-2);
+  if(!sm){g.save();g.translate(12,M.t+(H-M.t-M.b)/2);g.rotate(-Math.PI/2);g.textAlign='center';g.textBaseline='top';g.fillText(ytitle,0,0);g.restore()}
+  return{X,Y,M}}
+const clip=(g,M,W,H)=>{g.save();g.beginPath();g.rect(M.l,M.t,W-M.l-M.r,H-M.t-M.b);g.clip()};
+let A1=null,A2=null,A3=null;
+function draw1(){if(!D)return;const p=par(),cv=$('c1'),{g,W,H}=setup(cv);g.clearRect(0,0,W,H);
+  const win=TS.filter(r=>r.t>=p.t0-p.tb&&r.t<=p.t1+p.tb);const pts=$('showPts').checked?D.tracks.filter(isMov).map(t=>({t:(t.f0+t.f1)/2/D.fps,v:t.v*p.sc})).filter(o=>o.t>=p.t0&&o.t<=p.t1):[];
+  const vals=[...win.flatMap(r=>[r.p25,r.med,r.p75,$('showP90').checked?r.p90:NaN]),...pts.map(o=>o.v)].filter(isFinite);
+  let lo=Math.min(0,...vals),hi=Math.max(0,...vals);if(!(hi>lo))hi=lo+p.sc;const pad=(hi-lo)*.05,xr=[p.t0,p.t1];
+  const{X,Y,M}=axes(g,W,H,xr,[lo-pad,hi+pad],`移動速度（下流 +）[${p.u}/s]`);A1={M,xr,p};clip(g,M,W,H);
+  g.fillStyle='rgba(228,0,43,.12)';for(const r of win)if(r.med<0)g.fillRect(X(r.t-p.tb/2),M.t,X(r.t+p.tb/2)-X(r.t-p.tb/2),H-M.t-M.b);
+  g.fillStyle='rgba(140,140,140,.45)';for(const o of pts){g.beginPath();g.arc(X(o.t),Y(o.v),1.8,0,7);g.fill()}
+  if($('showBand').checked){g.fillStyle='rgba(31,111,209,.18)';let seg=[];const flush=()=>{if(seg.length>1){g.beginPath();seg.forEach((r,i)=>i?g.lineTo(X(r.t),Y(r.p75)):g.moveTo(X(r.t),Y(r.p75)));for(let i=seg.length-1;i>=0;i--)g.lineTo(X(seg[i].t),Y(seg[i].p25));g.closePath();g.fill()}seg=[]};
+    for(const r of win){if(isFinite(r.p25))seg.push(r);else flush()}flush()}
+  const line=(k,col,w,dash)=>{g.strokeStyle=col;g.lineWidth=w;g.setLineDash(dash||[]);g.beginPath();let on=false;for(const r of win){if(isFinite(r[k])){on?g.lineTo(X(r.t),Y(r[k])):g.moveTo(X(r.t),Y(r[k]));on=true}else on=false}g.stroke();g.setLineDash([])};
+  if($('showP90').checked)line('p90',css('--blue'),1.6,[5,3]);line('med',css('--ink'),2.6);
+  if(SEL&&XM){const t0=SEL.ti0*XM.tw,t1=(SEL.ti1+1)*XM.tw,v0=XM.B[SEL.bi0].lo,v1=XM.B[SEL.bi1].hi;const ya=isFinite(v1)?Y(v1):M.t,yb=isFinite(v0)?Y(v0):H-M.b;
+    g.strokeStyle=css('--red');g.lineWidth=1.5;g.setLineDash([4,3]);g.strokeRect(X(t0),ya,X(t1)-X(t0),yb-ya);g.setLineDash([])}
+  g.restore()}
+function draw2(){if(!D)return;const p=par(),cv=$('c2'),{g,W,H}=setup(cv);g.clearRect(0,0,W,H);const ts=shownTracks(),lo=lo2(),hi=hi2();
+  $('cbLo').textContent=fmt(lo*p.sc);$('cbHi').textContent='+'+fmt(hi*p.sc)+' '+p.u+'/s';
+  const vis=ts.map(t=>[t,TR.get(t.id)]).filter(x=>x[1]);let ys=[0];
+  for(const[,tr]of vis)for(let i=0;i<tr.t.length;i++)if(tr.t[i]>=p.t0&&tr.t[i]<=p.t1)ys.push(tr.s[i]*p.sc);
+  let a=Infinity,b=-Infinity;for(const y of ys){if(y<a)a=y;if(y>b)b=y}const pad=(b-a||1)*.05;
+  const{X,Y,M}=axes(g,W,H,[p.t0,p.t1],[a-pad,b+pad],`移動距離（下流 +）[${p.u}]`);A2={X,Y,M,p,vis};clip(g,M,W,H);g.lineJoin='round';
+  const many=vis.length>150;vis.sort((x,y)=>(x[0].id===hl)-(y[0].id===hl));
+  for(const[t,tr]of vis){g.strokeStyle=vcol(t.v,lo,hi);g.globalAlpha=hl==null?(many?.55:1):hl===t.id?1:.12;g.lineWidth=hl===t.id?3.2:many?1:1.6;g.beginPath();tr.t.forEach((x,i)=>i?g.lineTo(X(x),Y(tr.s[i]*p.sc)):g.moveTo(X(x),Y(tr.s[i]*p.sc)));g.stroke()}
+  g.globalAlpha=1;g.restore()}
+function draw3(){if(!D)return;const p=par(),cv=$('c3'),{g,W,H}=setup(cv);g.clearRect(0,0,W,H);
+  const mv=D.tracks.filter(isMov);if(!mv.length){A3=null;return}const vs=mv.map(t=>t.v*p.sc),so=[...vs].sort((a,b)=>a-b);let lo=q(so,.005),hi=q(so,.995);
+  const nb=Math.min(80,Math.max(20,Math.round(Math.sqrt(mv.length)*2))),bw=(hi-lo)/nb||1;
+  const cnt={d:new Array(nb).fill(0),u:new Array(nb).fill(0),x:new Array(nb).fill(0)};
+  mv.forEach((t,i)=>{const b=Math.max(0,Math.min(nb-1,Math.floor((vs[i]-lo)/bw)));cnt[dirKey(t)][b]++});
+  const tot=cnt.d.map((v,i)=>v+cnt.u[i]+cnt.x[i]),ym=Math.max(1,...tot);
+  const{X,Y,M}=axes(g,W,H,[lo,hi],[0,ym*1.08],'トラック数',`平均移動速度 [${p.u}/s]（下流 +）`);A3={X,M,lo,bw,nb,cnt,p};clip(g,M,W,H);
+  const col={d:'#c8102e',u:'#2c3e9e',x:'#7a7a7a'};
+  for(let i=0;i<nb;i++){let base=0;for(const k of ['d','u','x']){const c=cnt[k][i];if(!c)continue;g.fillStyle=col[k];const x0=X(lo+i*bw)+.5,x1=X(lo+(i+1)*bw)-.5;g.fillRect(x0,Y(base+c),Math.max(1,x1-x0),Y(base)-Y(base+c));base+=c}}
+  g.restore();g.font='12px Archivo, "Noto Sans JP", sans-serif';let lx=M.l+8;for(const[k,l]of[['d','順流'],['u','逆流'],['x','横断']]){g.fillStyle=col[k];g.fillRect(lx,M.t+4,10,10);g.fillStyle=css('--ink');g.textAlign='left';g.textBaseline='top';g.fillText(l,lx+14,M.t+3);lx+=58}}
+
+function place(tip,x,y,w){tip.style.display='block';const tw=tip.offsetWidth;tip.style.left=Math.min(w-tw-4,Math.max(4,x+14))+'px';tip.style.top=Math.max(4,y-tip.offsetHeight-10)+'px'}
+function hover1(e){if(!A1)return;const{M,xr,p}=A1,r=$('c1').getBoundingClientRect(),x=e.clientX-r.left,tip=$('tip1');
+  const t=xr[0]+(x-M.l)/(r.width-M.l-M.r)*(xr[1]-xr[0]);const row=TS[Math.floor(t/p.tb)];
+  if(!row||x<M.l){tip.style.display='none';return}
+  tip.innerHTML=`<b>${tf(row.t-p.tb/2)}–${tf(row.t+p.tb/2)} s</b><br>中央値 ${fmt(row.med)} ${p.u}/s<br>P25–P75 ${isFinite(row.p25)?fmt(row.p25)+' 〜 '+fmt(row.p75):'—'}<br>P90 ${fmt(row.p90)}<br>データ点 ${row.n}`;place(tip,x,e.clientY-r.top,r.width)}
+function near2(e){if(!A2)return null;const{X,Y,p,vis}=A2,r=$('c2').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  let best=null,bd=18*18;for(const[t,tr]of vis)for(let i=0;i<tr.t.length;i++){const dx=X(tr.t[i])-x,dy=Y(tr.s[i]*p.sc)-y,d=dx*dx+dy*dy;if(d<bd){bd=d;best=[t,tr,i]}}return best?{best,x,y,w:r.width}:null}
+function hover2(e){const h=near2(e),tip=$('tip2');if(!h){tip.style.display='none';return}const[t,tr,i]=h.best,p=A2.p;
+  tip.innerHTML=`<b>track #${t.id}</b>（${DIRJ[t.dir]}${t.det?'・剥離':''}）<br>平均移動速度 ${fmt(t.v*p.sc)} ${p.u}/s<br>t = ${tf(tr.t[i])} s, 距離 ${fmt(tr.s[i]*p.sc)} ${p.u}`;place(tip,h.x,h.y,h.w)}
+function hover3(e){if(!A3)return;const{M,lo,bw,nb,cnt,p}=A3,r=$('c3').getBoundingClientRect(),x=e.clientX-r.left,tip=$('tip3');
+  const b=Math.floor((x-M.l)/(r.width-M.l-M.r)*nb);if(b<0||b>=nb){tip.style.display='none';return}
+  tip.innerHTML=`<b>${fmt(lo+b*bw)} 〜 ${fmt(lo+(b+1)*bw)} ${p.u}/s</b><br>順流 ${cnt.d[b]}・逆流 ${cnt.u[b]}・横断 ${cnt.x[b]}`;place(tip,x,e.clientY-r.top,r.width)}
+const setHl=id=>{hl=hl===id?null:id;table();allTable();draw2();$('vJump').disabled=hl==null;vRender()};
+
+for(const[c,f]of[['c1',hover1],['c2',hover2],['c3',hover3]]){$(c).addEventListener('pointermove',f);$(c).addEventListener('pointerleave',()=>$('tip'+c[1]).style.display='none')}
+$('c2').addEventListener('click',e=>{const h=near2(e);setHl(h?h.best[0].id:hl)});
+$('tab').addEventListener('click',e=>{const tr=e.target.closest('tr[data-id]');if(tr)setHl(+tr.dataset.id)});
+$('all').addEventListener('click',e=>{const th=e.target.closest('th[data-k]');if(th){const k=th.dataset.k;sortA=sortK===k?!sortA:k==='id'||k==='t0';sortK=k;allTable();return}
+  const tr=e.target.closest('tr[data-id]');if(!tr)return;const id=+tr.dataset.id;if(!TR.has(id))return;if(range!=='all'){range='all';segSync()}setHl(id);$('f2').scrollIntoView({behavior:'smooth',block:'center'})});
+$('more').addEventListener('click',()=>{limit+=100;allTable()});
+document.querySelectorAll('.df').forEach(x=>x.addEventListener('change',()=>{limit=50;allTable()}));
+function unitNote(){const un=$('unit').value,ok=parseFloat($('scale').value)>0;$('unitNote').textContent=un!=='px'&&!ok?'m/s などで表示するには、スケール [µm/px] を入力してください（それまでは px/s で表示します）':'';$('xWU').textContent=par().u+'/s'}
+for(const id of ['tbin','unit','scale','fw','fl','cw','rmin','t0','t1'])$(id).addEventListener('change',()=>{save();unitNote();if(D){compute();limHint()}});
+for(const id of ['showPts','showBand','showP90'])$(id).addEventListener('change',draw1);
+const segSync=()=>document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.r===range));
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{range=b.dataset.r;segSync();hl=null;table();allTable();draw2()}));
+$('reset').addEventListener('click',()=>{for(const k in DEF)$(k).value=DEF[k];save();unitNote();if(D)compute()});
+function save(){try{localStorage.setItem('flowv2',JSON.stringify(Object.fromEntries(['tbin','unit','scale','fw','fl','cw','rmin'].map(k=>[k,$(k).value]))))}catch(e){}}
+try{const s=JSON.parse(localStorage.getItem('flowv2')||'{}');for(const k in s)if(k in DEF)$(k).value=s[k]}catch(e){}
+unitNote();
+const ro=new ResizeObserver(()=>{if(D)drawAll()});['f1','f2','f3','f4','f5'].forEach(f=>ro.observe($(f)));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(D)drawAll()});
+new MutationObserver(()=>{if(D)drawAll()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+/* ---- analysis ---- */
+const stat=(t,err)=>{$('pstat').textContent=t;$('pstat').classList.toggle('err',!!err)};
+let META=null;
+function capCalc(){const m=$('cfMode').value,nb=META?META.nb:0,ff=META?META.fps:30;let cap=m==='fps'?parseFloat($('cfFps').value):m==='dur'?(nb&&parseFloat($('cfDur').value)>0?nb/parseFloat($('cfDur').value):0):ff;if(!(cap>0))cap=ff;
+  let st=parseInt($('cfStride').value)||0;if(!st)st=Math.max(1,Math.ceil(nb/6000));return{cap,st,eff:cap/st,ff,nb}}
+function cfInfo(){$('cfFpsL').hidden=$('cfMode').value!=='fps';$('cfDurL').hidden=$('cfMode').value!=='dur';
+  if(!META){limHint();return}const{cap,st,eff,ff,nb}=capCalc(),na=Math.ceil(nb/st),ratio=cap/ff,est=nb*0.004+na*0.022+5;
+  $('cfInfo').innerHTML=`ファイル：<b>${nb.toLocaleString('en-US')} フレーム</b>・${ff.toFixed(2)} fps（再生時間 ${(nb/ff).toFixed(1)} s）→ 撮影 <b>${fmt(cap)} fps</b> として、実時間 <b>${(nb/cap).toFixed(3)} s</b>${Math.abs(ratio-1)>0.01?`（再生時間を 1/${ratio.toFixed(1)} に補正）`:''}。解析：${st===1?'全フレーム':st+' フレームごと'}（${na.toLocaleString('en-US')} フレーム、実効 ${fmt(eff)} fps）。所要時間の目安 約 ${est<90?Math.round(est)+' 秒':Math.round(est/60)+' 分'}。`;limHint()}
+['cfMode','cfFps','cfDur','cfStride'].forEach(id=>{$(id).addEventListener('input',cfInfo);$(id).addEventListener('change',cfInfo)});
+/* persistent worker: probe → prepare (ROI・背景サンプル) → preview / run を同じワーカーで行い、準備を使い回す */
+let PW=null,RUN=null;
+function getPW(){if(!PW){PW=new Worker('worker.js');PW.onmessage=onPW;PW.onerror=e=>{stat('エラー：'+(e.message||'ワーカーが停止しました'),true);resetPW()}}return PW}
+function resetPW(){if(PW)PW.terminate();PW=null;RUN=null;$('stop').hidden=true;$('go').disabled=!$('file').files.length;dpBusy=false}
+function getParams(){const n=id=>parseFloat($(id).value),cc=capCalc();
+  return{capFps:$('cfMode').value==='file'?0:cc.cap,stride:parseInt($('cfStride').value)||0,y0:n('pY0'),y1:n('pY1'),thr:n('pThr'),fgthr:n('pFg'),minArea:n('pArea'),sigma:n('pSig'),k:n('pK'),memory:n('pMem'),maxgap:n('pGap'),
+    minlen:Math.max(2,Math.round(n('pMin'))||4),closeW:Math.max(1,Math.round(n('pClose'))||25),flowPrior:$('pFlow').checked,vStill:n('pStill')>0?n('pStill'):30,vwin:n('pVwin')>0?n('pVwin')/1000:1/30,
+    sepLayers:$('pSep').checked,bgMode:$('pBg').value,bgWin:n('pBgWin')>0?n('pBgWin'):2.5,bgT0:n('pBgT0')||0,bgT1:n('pBgT1')||0}}
+const STW={'読み込み':[0,.02],'ROI 検出':[.02,.12],'背景サンプル':[.12,.24],'背景計算':[.24,.30],'検出・追跡':[.30,.96],'後処理':[.96,1],'完了':[1,1]};
+function onPW(e){const m=e.data;
+  if(m.type==='meta'){const f=$('file').files[0];if(m.error){stat('動画を読めません：'+m.error,true);return}META=m.meta;stat(`選択：${f.name}（${(f.size/1e6).toFixed(1)} MB、${META.W}×${META.H}, ${META.codec}）`);$('pvBtn').disabled=false;cfInfo()}
+  else if(m.type==='progress'){const t0=RUN?RUN.t0:dpT0,w=STW[m.stage]||[0,1],fr=w[0]+(w[1]-w[0])*m.frac;$('pbar').style.width=(fr*100).toFixed(1)+'%';
+    stat(`${RUN?'':'プレビューの準備：'}${m.stage} ${Math.round(m.frac*100)}%　経過 ${((performance.now()-t0)/1000).toFixed(0)} s`)}
+  else if(m.type==='preview'){dpBusy=false;dpShow(m);if(dpPending!=null){const f=dpPending;dpPending=null;dpReq(f)}}
+  else if(m.type==='done'){const f=RUN.file,t0=RUN.t0;RUN=null;$('pbar').style.width='100%';$('stop').hidden=true;$('go').disabled=false;$('back').hidden=false;$('pvBtn').disabled=false;
+    const r=m.result;stat(`解析完了（${((performance.now()-t0)/1000).toFixed(0)} s）：${r.tracks.length} トラック`);load(r);if(r.preview)setPreview(r.preview);else setVideo(URL.createObjectURL(f))}
+  else if(m.type==='error'){if(m.preview){dpBusy=false;$('pvInfo').textContent='プレビューできません：'+m.msg;return}RUN=null;$('stop').hidden=true;$('go').disabled=false;$('pvBtn').disabled=false;stat('解析エラー：'+m.msg,true)}}
+$('file').addEventListener('change',()=>{const f=$('file').files[0];resetPW();META=null;$('pvBtn').disabled=true;$('pvPanel').hidden=true;dpData=null;if(!f)return;
+  stat(`選択：${f.name}（${(f.size/1e6).toFixed(1)} MB）　動画情報を読み込み中…`);getPW().postMessage({op:'probe',file:f})});
+cfInfo();
+$('go').addEventListener('click',()=>{const f=$('file').files[0];if(!f)return;
+  if(typeof VideoDecoder==='undefined'){stat('このブラウザは WebCodecs に対応していません。Chrome または Edge で開いてください。',true);return}
+  $('go').disabled=true;$('pvBtn').disabled=true;$('stop').hidden=false;stat('読み込み中…');$('pbar').style.width='0';RUN={file:f,t0:performance.now()};
+  getPW().postMessage({file:f,params:getParams(),name:f.name})});
+$('stop').addEventListener('click',()=>{resetPW();$('pvBtn').disabled=!META;stat('中止しました（次の操作で動画を読み込み直します）')});
+
+/* ---- detection preview ---- */
+let dpData=null,dpBusy=false,dpPending=null,dpT0=0,dpTimer=null;
+function dpReq(f){const file=$('file').files[0];if(!file)return;if(dpBusy){dpPending=f;return}dpBusy=true;dpT0=performance.now();
+  $('pvInfo').textContent='検出中…';getPW().postMessage({op:'preview',file,frame:f,params:getParams()})}
+function dpShow(m){dpData=m;const sl=$('pvF');sl.max=m.keys.length-1;sl.value=m.keys.indexOf(m.frame);$('pbar').style.width='0';
+  const ff=META?META.fps:30,cap=capCalc().cap;stat(`検出プレビュー：フレーム ${m.frame}（実時間 ${tf(m.frame/cap)} s）`);dpDraw()}
+function dpDraw(){if(!dpData)return;const m=dpData,cv=$('pvC'),W=m.W,H=m.RH;cv.width=W;cv.height=H;const g=cv.getContext('2d'),im=g.createImageData(W,H),o=im.data;
+  const view=$('pvView').value,b=+$('pvBri').value;
+  for(let p=0;p<W*H;p++){const v=Math.min(255,(view==='fg'?m.fg[p]:m.g[p])*b),k=p*4;
+    if(view==='mask'){const mk=m.mask[p],base=Math.min(255,m.g[p]*b)*.35;o[k]=mk&1?255:base;o[k+1]=mk&2?200:mk&1?120:base;o[k+2]=mk&2?255:base}
+    else{o[k]=v*.25;o[k+1]=v;o[k+2]=v*.25}o[k+3]=255}
+  g.putImageData(im,0,0);const sc=Math.max(1,W/Math.max(300,cv.clientWidth||W));g.lineWidth=1.4*sc;let nm=0,ns=0;
+  for(const d of m.D){const x=d[0],y=d[1]-m.Y0;g.beginPath();g.arc(x,y,(d[6]?6:8)*sc,0,7);
+    if(d[6]){ns++;g.setLineDash([3*sc,2*sc]);g.strokeStyle='#5fd3ff'}else{nm++;g.setLineDash([]);g.strokeStyle='#ff8a3d'}g.stroke()}
+  g.setLineDash([]);$('pvInfo').innerHTML=`<b style="color:#ff8a3d">動く粒子 ${nm}</b>・<b style="color:#3fb7e6">付着・静止 ${ns}</b>　（橙の丸＝背景を引いた画像から、水色の点線＝背景画像から検出）`}
+function dpSched(){if($('pvPanel').hidden||!$('file').files[0]||RUN)return;clearTimeout(dpTimer);dpTimer=setTimeout(()=>dpReq(dpData?dpData.frame:0),250)}
+$('pvBtn').addEventListener('click',()=>{const pn=$('pvPanel');pn.hidden=!pn.hidden;$('pvBtn').textContent=pn.hidden?'検出プレビューを開く':'検出プレビューを閉じる';
+  if(!pn.hidden&&!dpData){const nb=META?META.nb:0;dpReq(Math.floor(nb/2))}});
+$('pvF').addEventListener('input',()=>{if(!dpData)return;clearTimeout(dpTimer);dpTimer=setTimeout(()=>dpReq(dpData.keys[+$('pvF').value]),120)});
+$('pvPrev').addEventListener('click',()=>{if(dpData){const i=Math.max(0,dpData.keys.indexOf(dpData.frame)-1);dpReq(dpData.keys[i])}});
+$('pvNext').addEventListener('click',()=>{if(dpData){const i=Math.min(dpData.keys.length-1,dpData.keys.indexOf(dpData.frame)+1);dpReq(dpData.keys[i])}});
+['pvView','pvBri'].forEach(id=>$(id).addEventListener('change',dpDraw));
+$('pvZoom').addEventListener('change',()=>{$('pvC').style.width=(+$('pvZoom').value*100)+'%';dpDraw()});
+['pThr','pFg','pArea','pSig','pClose','pSep','pBg','pBgWin','pBgT0','pBgT1','pY0','pY1','cfMode','cfFps','cfDur'].forEach(id=>$(id).addEventListener('change',dpSched));
+$('pBg').addEventListener('change',()=>{$('pBgWinL').hidden=$('pBg').value!=='rolling';$('pBgT0L').hidden=$('pBgT1L').hidden=$('pBg').value!=='range'});
+$('back').addEventListener('click',()=>{if(SAMPLE){load(SAMPLE);setVideo(null);$('back').hidden=true;stat('サンプル動画の結果を表示中')}});
+
+
+
+function limHint(){const W=META?META.W:D?D.W:1440,fps=META&&typeof capCalc==='function'?capCalc().eff:D?D.fps:30,n=Math.max(2,Math.round(parseFloat($('pMin').value))||4),k=parseFloat($('pK').value)||2;
+  const vmax=W/(n-1)*fps;$('limHint').textContent=`測定できる最高速度の目安 ≈ 視野幅 ÷ (最小トラック長 − 1) × fps = ${Math.round(W)} ÷ ${n-1} × ${fps.toFixed(1)} ≈ ${fmt(vmax)} px/s。より速い細胞を測るには最小トラック長を下げてください（2 で約 ${fmt(W*fps)} px/s、短い軌跡ほど誤検出・誤リンクも増えます）。高速の細胞の像が途切れて複数に分かれる場合は、流れ尾の結合幅を広げてください。`;
+  if(D){const pm=D.params&&D.params.minlen||4;const pp=par();$('limLine').textContent=`この結果の測定上限の目安 ≈ ${fmt(D.W/(pm-1)*D.fps)} px/s${pp.u!=='px'?`（= ${fmt(D.W/(pm-1)*D.fps*pp.sc)} ${pp.u}/s）`:''}（最小トラック長 ${pm} 点）`}}
+['pMin','pK'].forEach(id=>$(id).addEventListener('input',limHint));
+limHint();
+
+/* ---- time × speed band ---- */
+let XS=null,XM=null,SEL=null,SELIDS=null,xDrag=null,A4=null;
+function xPrep(){const ids=[],ts=[],vs=[],DW=Math.max(1,Math.round(D.fps*((D.params&&D.params.vwin)||1/30)));
+  for(const tr of D.traces){const F=tr.f||tr.t.map(t=>Math.round(t*D.fps));let j=0,any=false;for(let i=0;i<tr.t.length;i++){if(j<=i)j=i+1;while(j<tr.t.length&&F[j]-F[i]<DW)j++;if(j>=tr.t.length)break;const dt=tr.t[j]-tr.t[i];if(dt>0){any=true;ids.push(tr.id);ts.push((tr.t[i]+tr.t[j])/2);vs.push((tr.s[j]-tr.s[i])/dt)}}
+    if(!any&&tr.t.length>1){const L=tr.t.length-1,dt=tr.t[L]-tr.t[0];if(dt>0){ids.push(tr.id);ts.push((tr.t[0]+tr.t[L])/2);vs.push((tr.s[L]-tr.s[0])/dt)}}}
+  XS={ids:Int32Array.from(ids),t:Float64Array.from(ts),v:Float64Array.from(vs)};SEL=null;SELIDS=null;selUI()}
+function xBands(vals,p){const mode=$('xB').value;let E=[],msg='';
+  if(mode==='cu'){E=[...new Set($('xC').value.split(/[,\s、]+/).map(Number).filter(Number.isFinite))].sort((a,b)=>a-b);if(!E.length)E=[0]}
+  else{const so=[...vals].sort((a,b)=>a-b);let lo=q(so,.005),hi=q(so,.995);if(!isFinite(lo)){lo=-1;hi=1}let w=parseFloat($('xW').value);if(!(w>0))w=niceUp((hi-lo)/20||1);
+    let e0=Math.floor(lo/w)*w,e1=Math.ceil(hi/w)*w;if(e1<=e0)e1=e0+w;if((e1-e0)/w>60){const w2=niceUp((e1-e0)/60);msg=`速度帯が多すぎるため幅を ${fmt(w2)} にしました`;w=w2;e0=Math.floor(lo/w)*w;e1=Math.ceil(hi/w)*w}
+    for(let e=e0;e<=e1+1e-9;e+=w)E.push(+e.toFixed(9))}
+  const B=[];for(let i=0;i<=E.length;i++){const lo=i?E[i-1]:-Infinity,hi=i<E.length?E[i]:Infinity;if(mode==='eq'&&(i===0||i===E.length)){B.push({lo,hi})}else B.push({lo,hi})}
+  return{B,E,msg}}
+const bandLab=(b,sm)=>b.lo===-Infinity?`< ${fmt(b.hi)}`:b.hi===Infinity?`≥ ${fmt(b.lo)}`:sm?`${fmt(b.lo)}〜`:`${fmt(b.lo)}〜${fmt(b.hi)}`;
+function xCompute(){if(!D||!XS)return;if(XM&&XM.sc!==par().sc){SEL=null;SELIDS=null;selUI()}const p=par(),tw=parseFloat($('xT').value)>0?Math.max(dur/600,parseFloat($('xT').value)):niceStep(dur/60),nt=Math.min(600,Math.ceil(dur/tw)),mode=$('xMode').value;
+  let pts;if(mode==='step')pts={ids:XS.ids,t:XS.t,v:Array.from(XS.v,v=>v*p.sc)};
+  else{const mv=D.tracks.filter(t=>isMov(t)&&TR.has(t.id));pts={ids:mv.map(t=>t.id),t:mv.map(t=>(t.f0+t.f1)/2/D.fps),v:mv.map(t=>t.v*p.sc)}}
+  const{B,E,msg}=xBands(pts.v,p),nb=B.length,C=Array.from({length:nb},()=>new Array(nt).fill(0));
+  const bi=v=>{let l=0,h=E.length;while(l<h){const m=(l+h)>>1;if(v<E[m])h=m;else l=m+1}return l};
+  const pb=new Int32Array(pts.t.length),pt=new Int32Array(pts.t.length);
+  const R=Array.from({length:nb},()=>new Array(nt).fill(0)),bs=new Array(nb).fill(0),bn=new Array(nb).fill(0);
+  for(let i=0;i<pts.t.length;i++){const ti=Math.floor(pts.t[i]/tw);pt[i]=ti;pb[i]=bi(pts.v[i]);if(ti>=0&&ti<nt){C[pb[i]][ti]++;R[pb[i]][ti]+=pts.v[i];bs[pb[i]]+=pts.v[i];bn[pb[i]]++}}
+  const cen=B.map((b,k)=>isFinite(b.lo)&&isFinite(b.hi)?(b.lo+b.hi)/2:(bn[k]?bs[k]/bn[k]:isFinite(b.lo)?b.lo:b.hi));
+  // drop empty outer bands
+  let top=nb-1,bot=0;const rs=r=>C[r].reduce((a,b)=>a+b,0);while(top>0&&!rs(top))top--;while(bot<top&&!rs(bot))bot++;
+  XM={tw,nt,B,E,C,R,cen,bot,top,pts,pb,pt,mode,sc:p.sc,u:p.u,msg};drawX();drawM()}
+function selMatch(){if(!SEL||!XM)return null;const s=new Set(),{pts,pb,pt}=XM;
+  for(let i=0;i<pts.t.length;i++)if(pt[i]>=SEL.ti0&&pt[i]<=SEL.ti1&&pb[i]>=SEL.bi0&&pb[i]<=SEL.bi1)s.add(pts.ids[i]);return s}
+function selUI(){const on=!!SEL;$('xClr').hidden=!on;$('xDlSel').hidden=!on;
+  if(!on){$('xSel').textContent=XM&&XM.msg?XM.msg:'セルをクリックすると、その時間・速度帯の粒子に絞り込みます';return}
+  const b0=XM.B[SEL.bi0],b1=XM.B[SEL.bi1],u=XM.u;
+  $('xSel').textContent=`絞り込み中：${tf(SEL.ti0*XM.tw)}–${tf((SEL.ti1+1)*XM.tw)} s × ${b0.lo===-Infinity?'−∞':fmt(b0.lo)}〜${b1.hi===Infinity?'+∞':fmt(b1.hi)} ${u}/s（${XM.mode==='step'?'瞬間速度':'平均速度'}）→ ${SELIDS.size} 粒子`}
+function setSel(sel){SEL=sel;SELIDS=sel?selMatch():null;selUI();if(SEL&&range!=='all'){range='all';segSync()}hl=null;limit=50;table();allTable();draw1();draw2();drawX();drawM();vRender()}
+function drawX(){if(!D||!XM)return;const nbv=XM.top-XM.bot+1,fh=Math.max(240,Math.min(900,nbv*24+70));$('f4').style.height=fh+'px';
+  const cv=$('c4'),{g,W,H}=setup(cv);g.clearRect(0,0,W,H);const sm=W<560,M={l:sm?70:120,r:12,t:10,b:sm?34:44};
+  const pw=W-M.l-M.r,ph=H-M.t-M.b,cw=pw/XM.nt,rh=ph/nbv,X=ti=>M.l+ti*cw,Y=bi=>M.t+(XM.top-bi)*rh;A4={M,cw,rh};
+  const norm=$('xNorm').checked,col=new Array(XM.nt).fill(0);for(let b=XM.bot;b<=XM.top;b++)for(let t=0;t<XM.nt;t++)col[t]+=XM.C[b][t];
+  let mx=1;for(let b=XM.bot;b<=XM.top;b++)for(let t=0;t<XM.nt;t++)mx=Math.max(mx,norm?(col[t]?XM.C[b][t]/col[t]:0):XM.C[b][t]);
+  g.font='11px Archivo, sans-serif';g.textAlign='center';g.textBaseline='middle';const ink=css('--ink');
+  for(let b=XM.bot;b<=XM.top;b++)for(let t=0;t<XM.nt;t++){const c=XM.C[b][t];if(!c)continue;const val=norm?c/col[t]:c,x=Math.sqrt(val/mx);
+    g.fillStyle=`rgba(31,111,209,${(.08+.92*x).toFixed(3)})`;g.fillRect(X(t)+.5,Y(b)+.5,Math.max(1,cw-1),rh-1);
+    if(cw>=30&&rh>=15){g.fillStyle=x>.55?'#fff':ink;g.fillText(norm?Math.round(val*100)+'%':String(c),X(t)+cw/2,Y(b)+rh/2)}}
+  g.strokeStyle=css('--line');g.lineWidth=1;g.strokeRect(M.l,M.t,pw,ph);
+  const zi=XM.E.indexOf(0);if(zi>=0&&zi>=XM.bot&&zi+1<=XM.top){const y=Y(zi);g.strokeStyle=css('--red');g.lineWidth=1.5;g.beginPath();g.moveTo(M.l,y);g.lineTo(M.l+pw,y);g.stroke()}
+  g.fillStyle=css('--mute');g.textAlign='right';const step=Math.ceil(13/rh);
+  for(let b=XM.bot;b<=XM.top;b+=step)g.fillText(bandLab(XM.B[b],sm),M.l-6,Y(b)+rh/2);
+  g.textAlign='center';g.textBaseline='top';for(const v of nice(0,dur,sm?5:10)){if(v>XM.nt*XM.tw)continue;g.fillText(fmt(v),M.l+v/XM.tw*cw,H-M.b+6)}
+  g.textAlign='right';g.textBaseline='bottom';g.fillText(`時間 [s]　速度帯 [${XM.u}/s]（赤線 = 0、上ほど下流向きに速い）`,W-M.r,H-2);
+  const S=xDrag?xDrag.cur:SEL;if(S){g.strokeStyle=css('--red');g.lineWidth=2;g.strokeRect(X(S.ti0)+1,Y(S.bi1)+1,(S.ti1-S.ti0+1)*cw-2,(S.bi1-S.bi0+1)*rh-2)}}
+function xCell(e){if(!A4)return null;const r=$('c4').getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,{M,cw,rh}=A4;
+  const ti=Math.floor((x-M.l)/cw),bi=XM.top-Math.floor((y-M.t)/rh);if(ti<0||ti>=XM.nt||bi<XM.bot||bi>XM.top)return null;return{ti,bi,x,y,w:r.width}}
+const rectOf=(a,b)=>({ti0:Math.min(a.ti,b.ti),ti1:Math.max(a.ti,b.ti),bi0:Math.min(a.bi,b.bi),bi1:Math.max(a.bi,b.bi)});
+$('c4').addEventListener('pointerdown',e=>{const c=xCell(e);if(!c)return;$('c4').setPointerCapture(e.pointerId);xDrag={a:c,cur:rectOf(c,c)};drawX()});
+$('c4').addEventListener('pointermove',e=>{const c=xCell(e),tip=$('tip4');if(xDrag&&c){xDrag.cur=rectOf(xDrag.a,c);drawX()}
+  if(!c){tip.style.display='none';return}const n=XM.C[c.bi][c.ti];let tot=0;for(let b=XM.bot;b<=XM.top;b++)tot+=XM.C[b][c.ti];
+  const b=XM.B[c.bi];tip.innerHTML=`<b>${tf(c.ti*XM.tw)}–${tf((c.ti+1)*XM.tw)} s</b><br>${esc(bandLab(b))} ${XM.u}/s<br>${n} ${XM.mode==='step'?'ステップ':'粒子'}（この時間の ${tot?Math.round(n/tot*100):0}%）`;place(tip,c.x,c.y,c.w)});
+$('c4').addEventListener('pointerleave',()=>{$('tip4').style.display='none'});
+$('c4').addEventListener('pointerup',e=>{if(!xDrag)return;const r=xDrag.cur;xDrag=null;
+  if(SEL&&r.ti0===r.ti1&&r.bi0===r.bi1&&SEL.ti0===r.ti0&&SEL.ti1===r.ti1&&SEL.bi0===r.bi0&&SEL.bi1===r.bi1)setSel(null);else setSel(r)});
+for(const id of ['xMode','xT','xB','xW','xC'])$(id).addEventListener('change',()=>{$('xWL').hidden=$('xB').value!=='eq';$('xCL').hidden=$('xB').value!=='cu';SEL=null;SELIDS=null;xCompute();setSel(null)});
+$('xNorm').addEventListener('change',drawX);$('xClr').addEventListener('click',()=>setSel(null));
+$('xDl').addEventListener('click',()=>{if(!XM)return;const L=[`speed_band_${XM.u}_per_s,`+Array.from({length:XM.nt},(_,i)=>`${(i*XM.tw).toFixed(2)}-${((i+1)*XM.tw).toFixed(2)}s`).join(',')+',total'];
+  for(let b=XM.top;b>=XM.bot;b--){const r=XM.C[b];L.push(`"${bandLab(XM.B[b])}",`+r.join(',')+','+r.reduce((a,c)=>a+c,0))}
+  dl(base()+`_time_x_band_${XM.mode}.csv`,L.join('\n'),$('xSel'))});
+$('xDlSel').addEventListener('click',()=>{if(SELIDS)dl(base()+'_selected_tracks.csv',csvSum(SELIDS),$('xSel'))});
+
+/* ---- mean speed from band proportions ---- */
+let MS=null,A5=null;
+function mSeries(){if(!XM)return[];const useSel=$('mSel').checked&&SEL,b0=useSel?SEL.bi0:XM.bot,b1=useSel?SEL.bi1:XM.top;
+  return Array.from({length:XM.nt},(_,t)=>{let n=0,sw=0,rs=0;for(let b=b0;b<=b1;b++){const c=XM.C[b][t];n+=c;sw+=c*XM.cen[b];rs+=XM.R[b][t]}
+    if(!n)return{t0:t*XM.tw,t1:(t+1)*XM.tw,n:0,mean:NaN,sd:NaN,raw:NaN};const m=sw/n;let v=0;for(let b=b0;b<=b1;b++)v+=XM.C[b][t]*(XM.cen[b]-m)**2;
+    return{t0:t*XM.tw,t1:(t+1)*XM.tw,n,mean:m,sd:Math.sqrt(v/n),raw:rs/n}})}
+function drawM(){if(!D||!XM)return;MS=mSeries();const cv=$('c5'),{g,W,H}=setup(cv);g.clearRect(0,0,W,H);const sd=$('mSd').checked,raw=$('mRaw').checked;
+  const vals=MS.flatMap(r=>[r.mean,sd?r.mean-r.sd:NaN,sd?r.mean+r.sd:NaN,raw?r.raw:NaN]).filter(isFinite);
+  let lo=Math.min(0,...vals),hi=Math.max(0,...vals);if(!(hi>lo))hi=lo+XM.sc;const pad=(hi-lo)*.06,xr=[0,XM.nt*XM.tw];
+  const{X,Y,M}=axes(g,W,H,xr,[lo-pad,hi+pad],`平均移動速度 [${XM.u}/s]`);A5={X,M,xr};clip(g,M,W,H);
+  if(SEL){g.fillStyle='rgba(228,0,43,.08)';g.fillRect(X(SEL.ti0*XM.tw),M.t,X((SEL.ti1+1)*XM.tw)-X(SEL.ti0*XM.tw),H-M.t-M.b)}
+  const mid=r=>(r.t0+r.t1)/2;
+  if(sd){g.fillStyle='rgba(31,111,209,.16)';let seg=[];const flush=()=>{if(seg.length>1){g.beginPath();seg.forEach((r,i)=>i?g.lineTo(X(mid(r)),Y(r.mean+r.sd)):g.moveTo(X(mid(r)),Y(r.mean+r.sd)));for(let i=seg.length-1;i>=0;i--)g.lineTo(X(mid(seg[i])),Y(seg[i].mean-seg[i].sd));g.closePath();g.fill()}seg=[]};
+    for(const r of MS){if(isFinite(r.mean))seg.push(r);else flush()}flush()}
+  const line=(k,col,w,dash)=>{g.strokeStyle=col;g.lineWidth=w;g.setLineDash(dash||[]);g.beginPath();let on=false;for(const r of MS){if(isFinite(r[k])){on?g.lineTo(X(mid(r)),Y(r[k])):g.moveTo(X(mid(r)),Y(r[k]));on=true}else on=false}g.stroke();g.setLineDash([])};
+  if(raw)line('raw',css('--mute'),1.4,[5,3]);line('mean',css('--blue'),2.4);
+  g.fillStyle=css('--blue');if(MS.length<=200)for(const r of MS)if(isFinite(r.mean)){g.beginPath();g.arc(X(mid(r)),Y(r.mean),2.6,0,7);g.fill()}
+  g.restore();
+  const ok=MS.filter(r=>isFinite(r.mean)),tot=ok.reduce((a,r)=>a+r.n,0),wm=tot?ok.reduce((a,r)=>a+r.mean*r.n,0)/tot:NaN,mm=ok.map(r=>r.mean);
+  const am=mm.reduce((a,b)=>a+b,0)/(mm.length||1),asd=Math.sqrt(mm.reduce((a,b)=>a+(b-am)**2,0)/Math.max(1,mm.length-1));
+  $('mStat').textContent=ok.length?`全体の平均 ${fmt(wm)} ${XM.u}/s（${XM.mode==='step'?'瞬間速度':'粒子の平均速度'}、${tot.toLocaleString('en-US')} 件）・時間ごとの平均の最大 ${fmt(Math.max(...mm))}／最小 ${fmt(Math.min(...mm))}／変動の標準偏差 ${fmt(asd)} ${XM.u}/s${$('mSel').checked&&SEL?'（絞り込んだ速度帯のみ）':''}`:'データがありません'}
+$('c5').addEventListener('pointermove',e=>{if(!A5||!MS)return;const r=$('c5').getBoundingClientRect(),x=e.clientX-r.left,{M,xr}=A5,tip=$('tip5');
+  const t=xr[0]+(x-M.l)/(r.width-M.l-M.r)*(xr[1]-xr[0]),k=Math.floor(t/XM.tw),row=MS[k];if(!row||x<M.l){tip.style.display='none';return}
+  tip.innerHTML=`<b>${tf(row.t0)}–${tf(row.t1)} s</b><br>平均 ${fmt(row.mean)} ${XM.u}/s<br>±1σ ${fmt(row.sd)}${$('mRaw').checked?`<br>実際の値の平均 ${fmt(row.raw)}`:''}<br>${row.n} 件`;place(tip,x,e.clientY-r.top,r.width)});
+$('c5').addEventListener('pointerleave',()=>{$('tip5').style.display='none'});
+['mSel','mSd','mRaw'].forEach(id=>$(id).addEventListener('change',drawM));
+$('mDl').addEventListener('click',()=>{if(!MS)return;const L=[`time_start_s,time_end_s,n,mean_${XM.u}_per_s,sd_${XM.u}_per_s,raw_mean_${XM.u}_per_s`];
+  for(const r of MS)L.push([r.t0.toFixed(4),r.t1.toFixed(4),r.n,isFinite(r.mean)?r.mean.toPrecision(6):'',isFinite(r.sd)?r.sd.toPrecision(6):'',isFinite(r.raw)?r.raw.toPrecision(6):''].join(','));
+  dl(base()+`_mean_speed_${XM.mode}.csv`,L.join('\n'),$('mStat'))});
+/* ---- tracking player ---- */
+const vid=$('vid'),vc=$('vc'),vx=vc.getContext('2d');let PV=null,pvBmp=null,pvIdx=-1,pvPend=false,pvPlay=false,pvT0=0,pvF0=0,TRK=new Map(),VF=0,VR=[-1,1],m0=null,sampleURL=null,curURL=null,vReady=false,rec=null;
+function vPrep(){TRK=new Map(D.tracks.map(t=>[t.id,t]));const v=D.tracks.filter(isMov).map(t=>t.v).sort((a,b)=>a-b);VR=v.length?[Math.min(-1,q(v,.02)),Math.max(1,q(v,.98))]:[-1,1];
+  $('vSeek').max=D.N-1;VF=Math.min(VF,D.N-1);vRender()}
+async function setVideo(url){pvStop();PV=null;$('vView').disabled=false;vReady=false;m0=null;$('vmsg').hidden=false;$('vmsg').textContent='動画を読み込み中…';
+  if(!url){if(!sampleURL){try{const b=await (await fetch('sample.mp4')).blob();sampleURL=URL.createObjectURL(b)}catch(e){$('vmsg').textContent='サンプル動画を読み込めませんでした';return}}url=sampleURL}
+  curURL=url;vid.src=url;vid.load()}
+vid.addEventListener('loadeddata',()=>{vReady=true;$('vmsg').hidden=true;vid.playbackRate=+$('vRate').value;seekF(0)});
+vid.addEventListener('error',()=>{if(!vid.src)return;$('vmsg').hidden=false;$('vmsg').textContent='この動画はブラウザで再生できません（解析結果のグラフと表は利用できます）'});
+const hasRVFC='requestVideoFrameCallback' in HTMLVideoElement.prototype;
+const ftIdx=ft=>{const a=D.ft;if(!a||a.length!==D.N)return Math.max(0,Math.min(D.N-1,Math.round((ft-(a&&a[0]||0))*(D.fileFps||D.fps)/(D.stride||1))));let l=0,h=a.length-1;while(l<h){const m=(l+h)>>1;if(a[m]<ft)l=m+1;else h=m}return l>0&&ft-a[l-1]<a[l]-ft?l-1:l};
+const idxOf=mt=>{if(m0==null)m0=mt;return ftIdx(D.ft&&D.ft.length?D.ft[0]+(mt-m0):mt-m0)};
+function onFrame(now,meta){VF=idxOf(meta.mediaTime);vRender();vid.requestVideoFrameCallback(onFrame)}
+if(hasRVFC)vid.requestVideoFrameCallback(onFrame);
+else{const loop=()=>{if(vReady&&D){VF=ftIdx(vid.currentTime);vRender()}requestAnimationFrame(loop)};requestAnimationFrame(loop)}
+function seekF(i){if(!D)return;i=Math.max(0,Math.min(D.N-1,i));VF=i;if(PV){pvF0=i;pvT0=performance.now();vRender();return}const ft=D.ft;
+  const t=ft&&ft.length===D.N?(m0!=null?m0+(ft[i]-ft[0]):ft[i]-ft[0])+0.3/D.fps:(i+0.3)/D.fps;if(vReady)vid.currentTime=t;vRender()}
+const vView=()=>{if(PV)return[PV.y0,PV.h];const roi=$('vView').value==='roi';const y0=roi?Math.max(0,D.Y0-30):0,y1=roi?Math.min(D.H,D.Y1+30):D.H;return[y0,y1-y0]};
+function bsearch(a,v){let l=0,h=a.length-1,r=-1;while(l<=h){const m=(l+h)>>1;if(a[m]<=v){r=m;l=m+1}else h=m-1}return r}
+let VA=[];
+function vRender(){if(!D)return;const[sy,sh]=vView(),W=D.W,k=Math.min(1,1600/W);const cw=Math.round(W*k),ch=Math.round(sh*k);
+  if(vc.width!==cw||vc.height!==ch){vc.width=cw;vc.height=ch}const g=vx;g.fillStyle='#000';g.fillRect(0,0,cw,ch);
+  if(PV){if(pvIdx!==VF){pvLoad(VF);if(pvBmp)return}if(pvBmp){g.filter=`brightness(${$('vBri').value})`;g.drawImage(pvBmp,0,0,pvBmp.width,pvBmp.height,0,0,cw,ch);g.filter='none'}}
+  else if(vReady&&vid.readyState>=2){g.filter=`brightness(${$('vBri').value})`;g.drawImage(vid,0,sy,W,sh,0,0,cw,ch);g.filter='none'}
+  const X=x=>x*k,Y=y=>(y-sy)*k,f=VF,trail=+$('vTrail').value,lab=$('vLab').checked;VA=[];
+  if($('vSt').checked){g.setLineDash([3,3]);g.lineWidth=1.2;g.strokeStyle='rgba(210,210,210,.85)';
+    for(const t of D.tracks)if(t.dir==='s'&&t.mx!=null&&t.f0<=f&&f<=t.f1){g.beginPath();g.arc(X(t.mx),Y(t.my),5,0,7);g.stroke();VA.push([t.id,X(t.mx),Y(t.my)])}g.setLineDash([])}
+  g.lineJoin='round';g.font='11px Archivo, sans-serif';g.textBaseline='bottom';let act=0;
+  for(const tr of D.traces){if(!tr.f||tr.f[0]>f||tr.f[tr.f.length-1]<f-2)continue;const t=TRK.get(tr.id);const j=bsearch(tr.f,f);if(j<0)continue;
+    const st=Math.max(0,bsearch(tr.f,f-trail-1)+1),c=tr.id===hl?'#fff':vcol(t.v,VR[0],VR[1]);g.strokeStyle=c;g.lineWidth=tr.id===hl?3:1.6;g.globalAlpha=SELIDS&&!SELIDS.has(tr.id)&&tr.id!==hl?.15:1;
+    g.beginPath();for(let i=st;i<=j;i++)i===st?g.moveTo(X(tr.x[i]),Y(tr.y[i])):g.lineTo(X(tr.x[i]),Y(tr.y[i]));g.stroke();
+    if(tr.f[j]>=f-2){act++;g.beginPath();g.arc(X(tr.x[j]),Y(tr.y[j]),tr.id===hl?8:6,0,7);g.stroke();VA.push([tr.id,X(tr.x[j]),Y(tr.y[j])]);
+      if((lab&&g.globalAlpha===1)||tr.id===hl){g.fillStyle=c;g.fillText('#'+tr.id,X(tr.x[j])+7,Y(tr.y[j])-5)}}}
+  g.globalAlpha=1;
+  if(hl!=null&&TR.has(hl)){const tr=TR.get(hl);if(tr.f&&!(tr.f[0]<=f&&f<=tr.f[tr.f.length-1]+2)){g.setLineDash([4,4]);g.strokeStyle='rgba(255,255,255,.6)';g.lineWidth=1.2;g.beginPath();tr.x.forEach((x,i)=>i?g.lineTo(X(x),Y(tr.y[i])):g.moveTo(X(x),Y(tr.y[i])));g.stroke();g.setLineDash([])}}
+  const tsec=f/D.fps,p=par(),row=TS[Math.floor(tsec/p.tb)];
+  g.fillStyle='rgba(0,0,0,.55)';g.fillRect(6,6,Math.min(cw-12,300),20);g.fillStyle='#fff';g.textBaseline='middle';g.font='12px Archivo, sans-serif';
+  g.fillText(`frame ${f}   t = ${tf(tsec)} s   ${rec?'● REC':''}`,12,16);
+  $('vSeek').value=f;$('vinfo').innerHTML=`<b>frame ${f}</b> / ${D.N-1}　t = <b>${tf(tsec)} s</b>　追跡中の移動細胞 <b>${act}</b>　この時刻の移動速度（中央値）<b>${row&&isFinite(row.med)?fmt(row.med)+' '+p.u+'/s':'—'}</b>${hl!=null?`　強調中 <b>#${hl}</b>`:''}`}
+
+$('vPlay').addEventListener('click',()=>{if(!vReady)return;if(PV){pvPlay?pvStop():pvStart();return}if(vid.paused){if(VF>=D.N-1)seekF(0);vid.play()}else vid.pause()});
+vid.addEventListener('play',()=>$('vPlay').textContent='一時停止');vid.addEventListener('pause',()=>{$('vPlay').textContent='再生';if(rec)rec.stop()});
+vid.addEventListener('ended',()=>{$('vPlay').textContent='再生';if(rec)rec.stop()});
+$('vPrev').addEventListener('click',()=>{vid.pause();pvStop();seekF(VF-1)});$('vNext').addEventListener('click',()=>{vid.pause();pvStop();seekF(VF+1)});
+$('vSeek').addEventListener('input',()=>{vid.pause();pvStop();seekF(+$('vSeek').value)});
+$('vRate').addEventListener('change',()=>{vid.playbackRate=+$('vRate').value;pvF0=VF;pvT0=performance.now()});
+for(const id of ['vTrail','vBri','vView','vLab','vSt'])$(id).addEventListener('change',vRender);
+$('vJump').addEventListener('click',()=>{if(hl==null)return;const t=TRK.get(hl);if(!t)return;vid.pause();seekF(t.f0);$('player').scrollIntoView({behavior:'smooth',block:'start'})});
+vc.addEventListener('click',e=>{const r=vc.getBoundingClientRect(),x=(e.clientX-r.left)*vc.width/r.width,y=(e.clientY-r.top)*vc.height/r.height;
+  let best=null,bd=14*14;for(const[id,px,py]of VA){const d=(px-x)**2+(py-y)**2;if(d<bd){bd=d;best=id}}if(best!=null)setHl(best)});
+document.addEventListener('keydown',e=>{if(!D||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;const r=$('player').getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return;
+  if(e.key==='ArrowRight'){e.preventDefault();vid.pause();seekF(VF+1)}else if(e.key==='ArrowLeft'){e.preventDefault();vid.pause();seekF(VF-1)}else if(e.key===' '){e.preventDefault();$('vPlay').click()}});
+$('vRec').addEventListener('click',()=>{if(rec){if(PV)pvStop();else vid.pause();return}if(!vReady)return;
+  if(!vc.captureStream||typeof MediaRecorder==='undefined'){$('vRecStat').textContent='このブラウザは録画に対応していません';return}
+  const mt=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));const chunks=[];
+  rec=new MediaRecorder(vc.captureStream(30),mt?{mimeType:mt,videoBitsPerSecond:8e6}:undefined);
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  rec.onstop=async()=>{rec=null;$('vRec').classList.remove('rec');$('vRec').textContent='録画して保存（WebM）';const b=new Blob(chunks,{type:'video/webm'});
+    await dl(base()+'_tracking.webm',b,$('vRecStat'))};
+  $('vRecStat').textContent='録画中：再生が終わるか「録画停止」で保存します';rec.start(500);$('vRec').classList.add('rec');$('vRec').textContent='■ 録画停止';if(PV)pvStart();else vid.play()});
+
+function pvLoad(f){if(!PV||pvPend)return;const b=PV.frames[f];if(!b)return;pvPend=true;
+  createImageBitmap(b).then(bm=>{if(pvBmp)pvBmp.close();pvBmp=bm;pvIdx=f;pvPend=false;vRender()}).catch(()=>{pvPend=false})}
+function setPreview(pv){vid.pause();vid.removeAttribute('src');vid.load();PV=pv;pvIdx=-1;if(pvBmp){pvBmp.close();pvBmp=null}
+  vReady=true;$('vmsg').hidden=true;$('vView').value='roi';$('vView').disabled=true;seekF(0)}
+function pvTick(){if(!pvPlay)return;const tgt=pvF0+Math.floor((performance.now()-pvT0)/1000*D.fps*(+$('vRate').value));
+  if(tgt>=D.N-1){VF=D.N-1;vRender();pvStop();return}if(tgt>VF&&!pvPend){VF=tgt;vRender()}requestAnimationFrame(pvTick)}
+function pvStart(){if(!PV)return;if(VF>=D.N-1)VF=0;pvF0=VF;pvT0=performance.now();pvPlay=true;$('vPlay').textContent='一時停止';requestAnimationFrame(pvTick)}
+function pvStop(){if(!pvPlay)return;pvPlay=false;$('vPlay').textContent='再生';if(rec)rec.stop()}
+/* ---- export ---- */
+const csvSum=(ids)=>{const p=par();const h=['track_id','direction','detached','start_s','end_s','n_points',`mean_v_along_${p.u}_per_s`,`mean_speed_${p.u}_per_s`,`along_${p.u}`,'angle_deg','y_mid_px','x_start_px','mean_peak_int'];
+  return [h.join(','),...D.tracks.filter(t=>!ids||ids.has(t.id)).map(t=>[t.id,t.dir,t.det?1:0,(t.f0/D.fps).toFixed(3),(t.f1/D.fps).toFixed(3),t.n,(t.v*p.sc).toFixed(2),(t.sp*p.sc).toFixed(2),(t.along*p.sc).toFixed(2),t.ang,t.y,t.x0,t.peak].join(','))].join('\n')};
+const csvTr=()=>{const p=par();const dm=new Map(D.tracks.map(t=>[t.id,t.dir]));const L=[`track_id,direction,time_s,distance_along_${p.u}`];
+  for(const tr of D.traces)for(let i=0;i<tr.t.length;i++)L.push(`${tr.id},${dm.get(tr.id)},${tr.t[i]},${(tr.s[i]*p.sc).toFixed(2)}`);return L.join('\n')};
+const base=()=>(D.name||'video').replace(/\.[^.]+$/,'');
+let DL=null;
+async function dl(name,text,st){const s=st||$('dlStat');const blob=text instanceof Blob?text:new Blob([text],{type:'text/csv'});
+  if(!DL){try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);s.textContent=`${name} を保存しました`}catch(e){s.textContent='保存できませんでした'}return}
+  try{await DL.save({filename:name,data:text instanceof Blob?text:new Blob([text],{type:'text/csv'})});s.textContent=`${name} を保存しました`}catch(e){s.textContent='保存は取り消されました'}}
+$('dlSum').addEventListener('click',()=>dl(base()+'_tracks.csv',csvSum()));
+$('dlTr').addEventListener('click',()=>dl(base()+'_trajectories.csv',csvTr()));
+$('cpSum').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(csvSum());$('dlStat').textContent='全トラック CSV をコピーしました'}catch(e){$('dlStat').textContent='コピーできませんでした'}});
+(async()=>{for(let i=0;i<30&&!(window.claude&&window.claude.use);i++)await new Promise(r=>setTimeout(r,100));
+  try{if(window.claude&&window.claude.use){DL=await window.claude.use('downloads')}}catch(e){DL=null}
+  })();
+
+fetch('data.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{SAMPLE=j;load(j);setVideo(null)}).catch(()=>{$('title').textContent='動画を選択して解析してください';$('vmsg').textContent='動画を解析すると、ここに追跡の様子が表示されます';stat('上の「動画ファイル」から MP4 / MOV / AVI を選び、「解析開始」を押してください')});
+}
+</script>
+</body>
+</html>
